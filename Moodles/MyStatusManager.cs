@@ -261,7 +261,7 @@ public class MyStatusManager
         return Statuses.Select(x => x.ToStatusTuple()).ToList();
     }
 
-    // Exposes a way for ui plugins to calculate expire time per active status, IE 37 seconds left on a 60s moodle 
+    // Gets the live ExpiresAt (Unix ms) per active status, or -1 if permanent.
     public List<(Guid GUID, long ExpiresAtMs)> GetActiveStatusExpiry()
     {
         if (Statuses.Count == 0) return [];
