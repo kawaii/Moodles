@@ -211,6 +211,23 @@ public class IPCProcessor : IDisposable
         }
         return chara->MyStatusManager().GetActiveStatusInfo();
     }
+
+    [EzIPC("GetStatusExpiresAtByPtr")]
+    private List<(Guid GUID, long ExpiresAtMs)> GetStatusExpiresAt(nint ptr) => GetStatusExpiresAtInternal(ptr);
+
+    /// <summary>
+    ///     Gets the live ExpiresAt per active status for the player, if rendered.
+    /// </summary>
+    private unsafe List<(Guid GUID, long ExpiresAtMs)> GetStatusExpiresAtInternal(nint charaAddr)
+    {
+        Character* chara = (Character*)charaAddr;
+        if (chara == null)
+        {
+            PluginLog.LogWarning("[IPC] Get Status Expires At Chara is NULL");
+            return new List<(Guid, long)>();
+        }
+        return chara->MyStatusManager().GetActiveStatusExpiry();
+    }
     #endregion StatusManager
 
     #region MoodlesInfoFetch
