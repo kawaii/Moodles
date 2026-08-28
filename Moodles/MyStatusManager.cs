@@ -261,6 +261,13 @@ public class MyStatusManager
         return Statuses.Select(x => x.ToStatusTuple()).ToList();
     }
 
+    // Gets the live ExpiresAt (Unix ms) per active status, or -1 if permanent.
+    public List<(Guid GUID, long ExpiresAtMs)> GetActiveStatusExpiry()
+    {
+        if (Statuses.Count == 0) return [];
+        return Statuses.Select(x => (x.GUID, x.ExpiresAt == long.MaxValue ? -1L : x.ExpiresAt)).ToList();
+    }
+
     public void Apply(byte[] data, UpdateSource source)
     {
         try
