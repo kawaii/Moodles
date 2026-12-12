@@ -1,5 +1,6 @@
 ﻿using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
 using ECommons.ExcelServices;
 using ECommons.PartyFunctions;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -161,26 +162,45 @@ public static unsafe partial class Utils
             error = null!;
             var result = SplitRegex().Split(text);
             var str = new SeStringBuilder();
-            int[] valid = [0, 0, 0];
+            var explicitColors = new Stack<bool>();
+            var glowDepth = 0;
+            var italicDepth = 0;
             foreach(var s in result)
             {
                 if(s == string.Empty) continue;
                 if(s.StartsWith("[color=", StringComparison.OrdinalIgnoreCase))
                 {
-                    var success = ushort.TryParse(s[7..^1], out var r);
-                    if(!success)
+                    var value = s[7..^1];
+                    uint rgb;
+                    if(value.StartsWith('#'))
                     {
-                        r = (ushort)Enum.GetValues<UIColor>().FirstOrDefault(x => x.ToString().EqualsIgnoreCase(s[7..^1]));
+                        if(value.Length != 7 || !uint.TryParse(value.AsSpan(1), System.Globalization.NumberStyles.AllowHexSpecifier, null, out rgb)) goto ColorError;
                     }
-                    if(r == 0 || Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.UIColor>().GetRowOrDefault(r) == null) goto ColorError;
-                    str.AddUiForeground(r);
-                    valid[0]++;
+                    else
+                    {
+                        var parts = value.Split(':', 2);
+                        if(!ushort.TryParse(parts[0], out var r))
+                            r = (ushort)Enum.GetValues<UIColor>().FirstOrDefault(x => x.ToString().EqualsIgnoreCase(parts[0]));
+                        if(r == 0 || Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.UIColor>().GetRowOrDefault(r) is not { } row) goto ColorError;
+                        if(parts.Length == 1)
+                        {
+                            str.AddUiForeground(r);
+                            explicitColors.Push(false);
+                            continue;
+                        }
+                        if(parts[1].EqualsIgnoreCase("light")) rgb = row.Light >> 8;
+                        else if(parts[1].EqualsIgnoreCase("dark")) rgb = row.Dark >> 8;
+                        else goto ColorError;
+                    }
+                    var color = new Lumina.Text.SeStringBuilder().PushColorRgba((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+                    str.Add(new RawPayload(color.ToArray()));
+                    explicitColors.Push(true);
                 }
                 else if(s.Equals("[/color]", StringComparison.OrdinalIgnoreCase))
                 {
-                    str.AddUiForegroundOff();
-                    if(valid[0] <= 0) goto ParseError;
-                    valid[0]--;
+                    if(!explicitColors.TryPop(out var isExplicit)) goto ParseError;
+                    if(isExplicit) str.Add(new RawPayload(new Lumina.Text.SeStringBuilder().PopColor().ToArray()));
+                    else str.AddUiForegroundOff();
                 }
                 else if(s.StartsWith("[glow=", StringComparison.OrdinalIgnoreCase))
                 {
@@ -191,31 +211,31 @@ public static unsafe partial class Utils
                     }
                     if(r == 0 || Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.UIColor>().GetRowOrDefault(r) == null) goto ColorError;
                     str.AddUiGlow(r);
-                    valid[1]++;
+                    glowDepth++;
                 }
                 else if(s.Equals("[/glow]", StringComparison.OrdinalIgnoreCase))
                 {
                     str.AddUiGlowOff();
-                    if(valid[1] <= 0) goto ParseError;
-                    valid[1]--;
+                    if(glowDepth <= 0) goto ParseError;
+                    glowDepth--;
                 }
                 else if(s.Equals("[i]", StringComparison.OrdinalIgnoreCase))
                 {
                     str.AddItalicsOn();
-                    valid[2]++;
+                    italicDepth++;
                 }
                 else if(s.Equals("[/i]", StringComparison.OrdinalIgnoreCase))
                 {
                     str.AddItalicsOff();
-                    if(valid[2] <= 0) goto ParseError;
-                    valid[2]--;
+                    if(italicDepth <= 0) goto ParseError;
+                    italicDepth--;
                 }
                 else
                 {
                     str.AddText(s);
                 }
             }
-            if(!valid.All(x => x == 0))
+            if(explicitColors.Count != 0 || glowDepth != 0 || italicDepth != 0)
             {
                 goto ParseError;
             }
@@ -235,7 +255,7 @@ public static unsafe partial class Utils
         }
     }
 
-    [GeneratedRegex(@"(\[color=[0-9a-zA-Z]+\])|(\[\/color\])|(\[glow=[0-9a-zA-Z]+\])|(\[\/glow\])|(\[i\])|(\[\/i\])", RegexOptions.IgnoreCase, "en-US")]
+    [GeneratedRegex(@"(\[color=[#0-9a-zA-Z:]+\])|(\[\/color\])|(\[glow=[0-9a-zA-Z]+\])|(\[\/glow\])|(\[i\])|(\[\/i\])", RegexOptions.IgnoreCase, "en-US")]
     private static partial Regex SplitRegex();
 
     public static uint FindStatusByIconID(uint iconID)
